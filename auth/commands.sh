@@ -29,3 +29,17 @@ apt-get install -y netcat-traditional
 vim -b <filename>
 :set noeol
 :wq
+
+# Postgres db
+sudo -i -u postgres
+psql
+\password postgres
+
+# pgadmin4
+/usr/pgadmin4/venv/bin/gunicorn --bind unix:/tmp/pgadmin4.sock --workers=1 --threads=25 --chdir /usr/pgadmin4/web pgAdmin4:app
+sudo rm /etc/systemd/system/pgadmin4.service
+sudo nano /etc/systemd/system/pgadmin4.service
+sudo systemctl daemon-reload
+sudo systemctl start pgadmin4.service
+sudo systemctl status pgadmin4.service
+sudo systemctl enable pgadmin4.service

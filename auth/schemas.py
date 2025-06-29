@@ -23,6 +23,18 @@ class User(UserBase):
     api_key: str | None
 
 
+class UserCreateSuccess(UserBase):
+    status: str = "Success"
+
+
+class UserLoginSuccess(User):
+    status: str = "Success"
+
+
+class IsAuthenticated(BaseModel):
+    is_authenticated: bool = False
+
+
 class APIKey(BaseModel):
     api_key: str
 

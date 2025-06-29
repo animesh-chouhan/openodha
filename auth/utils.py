@@ -9,4 +9,6 @@ def bcrypt_hash_password(input_password):
 
 
 def bcrypt_check_password(input_password, stored_password):
-    return bcrypt.checkpw(input_password.encode(), stored_password.encode())
+    return bcrypt.checkpw(
+        input_password.encode("utf-8"), stored_password.encode("utf-8")
+    )

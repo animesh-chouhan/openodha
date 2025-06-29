@@ -1,0 +1,12 @@
+[Unit]
+Description=Gunicorn service for pgadmin4
+
+[Service]
+User=root
+WorkingDirectory=/usr/pgadmin4/web
+ExecStart=/usr/pgadmin4/venv/bin/gunicorn --bind unix:/tmp/pgadmin4.sock --workers=1 --threads=25 --chdir /usr/pgadmin4/web pgAdmin4:app
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

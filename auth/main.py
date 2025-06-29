@@ -48,8 +48,7 @@ def get_db():
 
 
 def get_user_session(user_id: str | None, session_id: str | None) -> UserSession:
-    error = False
-    if user_id:
+    if user_id and session_id:
         session = get_session(user_id)
         if session and session.session_id == session_id:
             return session
@@ -64,7 +63,7 @@ def health():
     return schemas.HealthCheck(status="OK")
 
 
-@app.post("/users", response_model=schemas.User)
+@app.post("/users", response_model=schemas.UserCreateSuccess)
 def create_user(
     user: schemas.UserCreate,
     db: Session = Depends(get_db),
@@ -76,7 +75,7 @@ def create_user(
         return crud.create_user(db=db, user=user)
 
 
-@app.post("/login", response_model=schemas.User)
+@app.post("/login", response_model=schemas.UserLoginSuccess)
 def login(user: schemas.UserLogin, response: Response, db: Session = Depends(get_db)):
     db_user = crud.user_login(db, username=user.username, password=user.password)
     if db_user is None:
@@ -88,6 +87,23 @@ def login(user: schemas.UserLogin, response: Response, db: Session = Depends(get
         key="session_id", value=session.session_id, max_age=SESSION_DURATION
     )
     return db_user
+
+
+@app.get("/is-authenticated", response_model=schemas.IsAuthenticated)
+def is_authenticated(request: Request):
+    user_id = request.cookies.get("user_id")
+    session_id = request.cookies.get("session_id")
+    try:
+        session = get_user_session(user_id, session_id)
+        if session:
+            return schemas.IsAuthenticated(is_authenticated=True)
+
+    except HTTPException as e:
+        if e.status_code == status.HTTP_401_UNAUTHORIZED:
+            return schemas.IsAuthenticated(is_authenticated=False)
+        else:
+            raise e
+    return schemas.IsAuthenticated(is_authenticated=False)
 
 
 @app.post("/api-key", response_model=schemas.APIKey)
@@ -136,13 +152,13 @@ def read_users(
         return users
 
 
-@app.get("/users/{username}", response_model=schemas.User)
-def read_user(request: Request, username: str, db: Session = Depends(get_db)):
+@app.get("/users/{user_id}", response_model=schemas.User)
+def read_user(request: Request, user_id: str, db: Session = Depends(get_db)):
     user_id = request.cookies.get("user_id")
     session_id = request.cookies.get("session_id")
     session = get_user_session(user_id, session_id)
     if session:
-        db_user = crud.get_user_by_username(db, username=username)
+        db_user = crud.get_user_by_user_id(db, user_id=user_id)
         if db_user is None:
             raise HTTPException(status_code=404, detail="User not found")
         return db_user

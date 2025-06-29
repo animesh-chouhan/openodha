@@ -1,5 +1,6 @@
 from sqlalchemy.orm import Session
 import uuid
+from datetime import datetime
 
 import models, schemas, utils
 from session import get_session, delete_session
@@ -10,8 +11,14 @@ def create_user(db: Session, user: schemas.UserCreate):
     username = user.username
     password = user.password
     stored_password = utils.bcrypt_hash_password(password)
+    created_at = datetime.utcnow()
 
-    db_user = models.User(user_id=user_id, username=username, password=stored_password)
+    db_user = models.User(
+        user_id=user_id,
+        username=username,
+        password=stored_password,
+        created_at=created_at,
+    )
     db.add(db_user)
     db.commit()
     db.refresh(db_user)
