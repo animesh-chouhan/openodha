@@ -2,6 +2,7 @@ import time
 import random
 import threading
 from collections import defaultdict
+from decimal import Decimal
 
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
@@ -10,7 +11,7 @@ from engine_fifo import OrderBook, Order
 
 
 class Trader:
-    def __init__(self, name, initial_cash=100000):
+    def __init__(self, name, initial_cash=10000):
         self.name = name
         self.cash = initial_cash
         self.holdings = 0  # Number of shares
@@ -66,7 +67,7 @@ class Trader:
 class MarketMaker:
     def __init__(self, book, spread=1.5, inventory_limit=100):
         self.book = book
-        self.spread = spread
+        self.spread = Decimal(str(spread))
         self.inventory = 0
         self.inventory_limit = inventory_limit
         self.active_orders = []
@@ -97,7 +98,7 @@ class MarketMaker:
         if direction == "rally":
             # Add more buy orders
             for _ in range(int(intensity * 10)):
-                price = ltp + random.uniform(0, 5)
+                price = ltp + Decimal(str(random.uniform(0, 5)))
                 qty = random.randint(20, 100)
                 order = Order("buy", price, qty)
                 self.book.place_order(order)
@@ -105,7 +106,7 @@ class MarketMaker:
         elif direction == "pull":
             # Add more sell orders
             for _ in range(int(intensity * 10)):
-                price = ltp - random.uniform(0, 5)
+                price = ltp - Decimal(str(random.uniform(0, 5)))
                 qty = random.randint(20, 100)
                 order = Order("sell", price, qty)
                 self.book.place_order(order)
@@ -131,6 +132,8 @@ class TradingSimulation:
         self.traders = [Trader(names[i]) for i in range(num_traders)]
         self.market_maker = MarketMaker(self.book)
         self.running = False
+        self.random_order_thread = None
+        self.trader_lock = threading.Lock()
 
     def start_simulation(self):
         # Place initial liquidity
@@ -190,6 +193,64 @@ class TradingSimulation:
     def get_leaderboard(self):
         return sorted(self.traders, key=lambda t: t.portfolio_value, reverse=True)
 
+    def get_trader(self, name):
+        with self.trader_lock:
+            return next(
+                (trader for trader in self.traders if trader.name == name), None
+            )
+
+    def register_trader(self, name, initial_cash=10000):
+        with self.trader_lock:
+            trader = next(
+                (existing for existing in self.traders if existing.name == name), None
+            )
+            if trader is not None:
+                return trader, False
+
+            trader = Trader(name, initial_cash=initial_cash)
+            self.traders.append(trader)
+            return trader, True
+
+    def reset_traders(self, initial_cash=10000):
+        with self.trader_lock:
+            for trader in self.traders:
+                trader.cash = initial_cash
+                trader.holdings = 0
+                trader.portfolio_value = initial_cash
+                trader.orders = {}
+
+    def clear_traders(self):
+        with self.trader_lock:
+            self.traders = []
+
+    def trigger_random_orders(self, num_orders=5000, delay=0.1, trader_names=None):
+        if self.random_order_thread and self.random_order_thread.is_alive():
+            return False
+
+        def place_orders():
+            if trader_names:
+                eligible_traders = [
+                    trader
+                    for trader in self.traders
+                    if trader.name in set(trader_names)
+                ]
+            else:
+                eligible_traders = list(self.traders)
+
+            if not eligible_traders:
+                return
+
+            for _ in range(num_orders):
+                trader = random.choice(eligible_traders)
+                side = random.choice(["buy", "sell"])
+                qty = random.randint(5, 40)
+                trader.place_market_order(side, qty, self.book)
+                time.sleep(delay)
+
+        self.random_order_thread = threading.Thread(target=place_orders, daemon=True)
+        self.random_order_thread.start()
+        return True
+
 
 # Example usage
 if __name__ == "__main__":
@@ -202,28 +263,6 @@ if __name__ == "__main__":
 
     ani = FuncAnimation(vis.fig, vis.update, interval=200)
 
-    def place_orders_and_finish():
-        # Simulate many random orders
-        for _ in range(5000):  # Place 1000 random orders
-            trader = random.choice(sim.traders)
-            side = random.choice(["buy", "sell"])
-            qty = random.randint(5, 40)
-            trader.place_market_order(side, qty, sim.book)
-            time.sleep(0.02)  # Small delay between orders
-
-        time.sleep(2)  # Let simulation run for a bit after last order
-        sim.stop_simulation()
-
-        # Settle any remaining short positions
-        final_ltp = sim.book.last_trading_price
-        if final_ltp is None:
-            raise ValueError("No last traded price available for settlement.")
-        sim.settle_shorts(final_ltp)
-
-        print("\nMarket Closed. Final Leaderboard:")
-        for trader in sim.get_leaderboard():
-            print(f"{trader.name:<10} : ₹{trader.portfolio_value:>10.2f}")
-
-    threading.Thread(target=place_orders_and_finish).start()
+    sim.trigger_random_orders()
 
     plt.show()

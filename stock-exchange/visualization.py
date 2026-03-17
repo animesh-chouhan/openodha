@@ -2,7 +2,7 @@ import time
 import random
 import threading
 from datetime import datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_EVEN, Decimal
 
 import pandas as pd
 import mplfinance as mpf
@@ -83,12 +83,20 @@ class Visualization:
 
         df.set_index("timestamp", inplace=True)
 
-        ohlc = df["price"].resample(f"{interval_secs}s").ohlc()
-        volume = df["volume"].resample(f"{interval_secs}s").sum()
+        grouper = pd.Grouper(freq=f"{interval_secs}s")
+
+        ohlc = df.groupby(grouper)["price"].agg(
+            open="first", high="max", low="min", close="last"
+        )
+
+        volume = df.groupby(grouper)["volume"].sum()
 
         # Combine both
         ohlcv = pd.concat([ohlc, volume], axis=1)
-        ohlcv.columns = ["open", "high", "low", "close", "volume"]
+
+        # mplfinance expects float
+        ohlcv = ohlcv.astype(float)
+
         return ohlcv.dropna()
 
     def update(self, frame):
@@ -104,6 +112,12 @@ class Visualization:
 
         # Order book
         last_trade_price = self.book.last_trading_price
+        if last_trade_price is None:
+            return
+
+        last_trade_price = float(last_trade_price)
+        all_prices = [float(p) for p in all_prices]
+
         buy_volumes = [buy_depth.get(p, 0) for p in all_prices]
         sell_volumes = [sell_depth.get(p, 0) for p in all_prices]
 
@@ -114,7 +128,7 @@ class Visualization:
             color="yellow",
             linestyle="--",
             linewidth=2,
-            label=f"Last @ {float(last_trade_price):.2f}",
+            label=f"Last @ {last_trade_price:.2f}",
             alpha=0.7,
         )
 
@@ -178,11 +192,24 @@ class Visualization:
 def generate_random_order(book):
     side = random.choice(["buy", "sell"])
     ltp = book.last_trading_price or 90
-    # Add price skew: buyers mostly place lower, sellers higher
-    if side == "buy":
-        price = int(random.gauss(float(ltp) - 5, 10))  # e.g., ~5 below LTP
+
+    # 10% chance of a market order to generate trades
+    if random.random() < 0.1:
+        if side == "buy" and book.best_ask:
+            price = book.best_ask + Decimal("0.1")
+        elif side == "sell" and book.best_bid:
+            price = book.best_bid - Decimal("0.1")
+        else:
+            # Fallback to limit order if no spread
+            price = Decimal(random.gauss(float(ltp), 2)).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_EVEN
+            )
     else:
-        price = int(random.gauss(float(ltp) + 5, 10))  # e.g., ~5 above LTP
+        # Add price skew: buyers mostly place lower, sellers higher
+        if side == "buy":
+            price = Decimal(random.gauss(float(ltp) - 5, 10))  # e.g., ~5 below LTP
+        else:
+            price = Decimal(random.gauss(float(ltp) + 5, 10))  # e.g., ~5 above LTP
 
     # Clip price within bounds
     # price = max(1, min(price, ltp + 20))
@@ -196,8 +223,9 @@ def generate_random_order(book):
 def run_simulation(book):
     while True:
         order = generate_random_order(book)
+        print(order)
         book.place_order(order)
-        time.sleep(0.1)
+        time.sleep(0.05)
 
 
 if __name__ == "__main__":

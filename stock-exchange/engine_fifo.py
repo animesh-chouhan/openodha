@@ -29,7 +29,7 @@ class Order:
         self.cancelled = False
 
     def __repr__(self):
-        return f"ORDER#{self.id} {self.side.upper()} {self.quantity}@{self.price}"
+        return f"ORDER#{self.id:<4} {self.side.upper():<4} {self.quantity:>3}@{self.price:>7.2f}"
 
     @property
     def is_filled(self):
@@ -50,7 +50,7 @@ class Trade:
         self.sell_id = sell_id
 
     def __repr__(self):
-        return f"TRADE#{self.id} {self.volume}@{self.price}"
+        return f"TRADE#{self.id:>4} {self.volume:>3}@{self.price:>7.2f}"
 
 
 class OrderBook:
