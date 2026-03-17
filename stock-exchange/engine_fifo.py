@@ -2,6 +2,7 @@ import time
 import itertools
 from collections import deque
 from datetime import datetime
+from decimal import Decimal, ROUND_HALF_EVEN
 from sortedcontainers import SortedDict
 
 
@@ -22,13 +23,17 @@ class Order:
         self.id = next(Order._ids)
         self.timestamp = time.time()
         self.side = side
-        self.price = price
+        self.price = Decimal(price).quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
         self.quantity = quantity
         self.remaining = quantity
         self.cancelled = False
 
     def __repr__(self):
         return f"ORDER#{self.id} {self.side.upper()} {self.quantity}@{self.price}"
+
+    @property
+    def is_filled(self):
+        return self.remaining == 0 or self.cancelled
 
 
 class Trade:
@@ -39,7 +44,7 @@ class Trade:
     def __init__(self, price, volume, buy_id, sell_id):
         self.id = next(Trade._ids)
         self.timestamp = time.time()
-        self.price = price
+        self.price = Decimal(price).quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
         self.volume = volume
         self.buy_id = buy_id
         self.sell_id = sell_id
@@ -79,6 +84,13 @@ class OrderBook:
 
             sell = queue[0]
 
+            # Clean up filled/cancelled orders from the front of the queue
+            if sell.remaining == 0 or sell.cancelled:
+                queue.popleft()
+                if not queue:
+                    del self.asks[best_price]
+                continue
+
             trade_qty = min(buy.remaining, sell.remaining)
 
             trade = Trade(best_price, trade_qty, buy.id, sell.id)
@@ -106,6 +118,13 @@ class OrderBook:
                 break
 
             buy = queue[0]
+
+            # Clean up filled/cancelled orders from the front of the queue
+            if buy.remaining == 0 or buy.cancelled:
+                queue.popleft()
+                if not queue:
+                    del self.bids[best_price]
+                continue
 
             trade_qty = min(sell.remaining, buy.remaining)
 
@@ -136,13 +155,19 @@ class OrderBook:
 
     def get_order_book_depth(self):
 
-        bids = {
-            price: sum(o.remaining for o in q)
+        bids_raw = {
+            price: sum(o.remaining for o in q if not o.cancelled)
             for price, q in reversed(self.bids.items())
         }
 
-        asks = {price: sum(o.remaining for o in q) for price, q in self.asks.items()}
-        return {"buy": bids, "sell": asks}
+        asks_raw = {
+            price: sum(o.remaining for o in q if not o.cancelled)
+            for price, q in self.asks.items()
+        }
+        return {
+            "buy": {p: q for p, q in bids_raw.items() if q > 0},
+            "sell": {p: q for p, q in asks_raw.items() if q > 0},
+        }
 
     @property
     def last_trading_price(self):

@@ -4,6 +4,7 @@ import itertools
 from datetime import datetime
 from collections import defaultdict
 from functools import total_ordering
+from decimal import Decimal, ROUND_HALF_EVEN
 
 
 @total_ordering
@@ -14,7 +15,7 @@ class Order:
         self.id = next(self._ids)
         self.timestamp = time.time()
         self.side = side  # "buy" or "sell"
-        self.price = price
+        self.price = Decimal(price).quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
         self.quantity = quantity
         self.remaining = quantity
         self.cancelled = False
@@ -36,6 +37,10 @@ class Order:
         elif self.side == "sell":
             return (self.price, self.timestamp) < (other.price, other.timestamp)
 
+    @property
+    def is_filled(self):
+        return self.remaining == 0 or self.cancelled
+
     def status(self):
         if self.remaining == self.quantity:
             return "open"
@@ -54,7 +59,7 @@ class Trade:
     def __init__(self, price, volume, buy_id, sell_id):
         self.id = next(self._ids)
         self.timestamp = time.time()
-        self.price = price
+        self.price = Decimal(price).quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
         self.volume = volume
         self.buy_id = buy_id
         self.sell_id = sell_id
@@ -85,7 +90,7 @@ class OrderBook:
         self.clean_heap_top(self.sells)
         while self.sells and buy_order.remaining > 0:
             best_sell = self.sells[0]
-            if best_sell.price <= buy_order.price:
+            if best_sell.price <= buy_order.price and not best_sell.cancelled:
                 trade_price = best_sell.price
                 trade_quantity = min(best_sell.remaining, buy_order.remaining)
                 # Execute trade
@@ -115,7 +120,7 @@ class OrderBook:
         self.clean_heap_top(self.buys)
         while self.buys and sell_order.remaining > 0:
             best_buy = self.buys[0]
-            if best_buy.price >= sell_order.price:
+            if best_buy.price >= sell_order.price and not best_buy.cancelled:
                 trade_quantity = min(best_buy.remaining, sell_order.remaining)
                 trade = Trade(
                     best_buy.price, trade_quantity, best_buy.id, sell_order.id
@@ -141,17 +146,18 @@ class OrderBook:
         buy_levels = defaultdict(int)
         sell_levels = defaultdict(int)
 
-        for order in self.buys:
-            if order.remaining > 0 and not order.cancelled:
-                buy_levels[order.price] += order.remaining
+        # To get a correct view, we must iterate over a temporary cleaned heap
+        temp_buys = [o for o in self.buys if o.remaining > 0 and not o.cancelled]
+        for order in temp_buys:
+            buy_levels[order.price] += order.remaining
 
-        for order in self.sells:
-            if order.remaining > 0 and not order.cancelled:
-                sell_levels[order.price] += order.remaining
+        temp_sells = [o for o in self.sells if o.remaining > 0 and not o.cancelled]
+        for order in temp_sells:
+            sell_levels[order.price] += order.remaining
 
         return {
-            "buy": buy_levels,  # High to low
-            "sell": sell_levels,  # Low to high
+            "buy": {p: q for p, q in buy_levels.items() if q > 0},
+            "sell": {p: q for p, q in sell_levels.items() if q > 0},
         }
 
     @property

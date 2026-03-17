@@ -2,6 +2,7 @@ import time
 import random
 import threading
 from datetime import datetime, timedelta
+from decimal import Decimal
 
 import pandas as pd
 import mplfinance as mpf
@@ -113,7 +114,7 @@ class Visualization:
             color="yellow",
             linestyle="--",
             linewidth=2,
-            label=f"Last @ {last_trade_price:.2f}",
+            label=f"Last @ {float(last_trade_price):.2f}",
             alpha=0.7,
         )
 
@@ -179,9 +180,9 @@ def generate_random_order(book):
     ltp = book.last_trading_price or 90
     # Add price skew: buyers mostly place lower, sellers higher
     if side == "buy":
-        price = int(random.gauss(ltp - 5, 10))  # e.g., ~5 below LTP
+        price = int(random.gauss(float(ltp) - 5, 10))  # e.g., ~5 below LTP
     else:
-        price = int(random.gauss(ltp + 5, 10))  # e.g., ~5 above LTP
+        price = int(random.gauss(float(ltp) + 5, 10))  # e.g., ~5 above LTP
 
     # Clip price within bounds
     # price = max(1, min(price, ltp + 20))
