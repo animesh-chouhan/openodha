@@ -1,7 +1,7 @@
 import time
 import matplotlib.pyplot as plt
 from random import randint, choice, uniform
-from engine import Order, OrderBook
+from engine_fifo import Order, OrderBook
 
 
 def time_each_call(func, repeat):
@@ -76,12 +76,32 @@ def benchmark_all(n=1000):
     print("Benchmarking: last_trading_price...")
     results["Last Price"] = time_each_call(lambda: book.last_trading_price, n)
 
+    # Benchmark matching throughput (trades per second)
+    print("Benchmarking: matching throughput...")
+    start = time.perf_counter()
+    for _ in range(n * 10):  # Place more orders for throughput test
+        side = choice(["buy", "sell"])
+        price = round(uniform(90, 110), 2)
+        qty = randint(1, 100)
+        order = Order(side, price, qty)
+        book.place_order(order)
+    end = time.perf_counter()
+    total_time = end - start
+    num_trades = len(book.trades)
+    throughput = num_trades / total_time if total_time > 0 else 0
+    results["Matching Throughput"] = [throughput]  # Store as list for consistency
+
     return results
 
 
 def plot_all_distributions(latency_dict):
     plt.figure(figsize=(12, 10))
-    for i, (name, times) in enumerate(latency_dict.items(), 1):
+    plot_items = [
+        (name, times)
+        for name, times in latency_dict.items()
+        if name != "Matching Throughput"
+    ]
+    for i, (name, times) in enumerate(plot_items, 1):
         plt.subplot(3, 2, i)
         plt.hist(times, bins=50, color="mediumseagreen", edgecolor="black", alpha=0.75)
         plt.title(name)
@@ -97,4 +117,18 @@ def plot_all_distributions(latency_dict):
 if __name__ == "__main__":
     print("Running microbenchmarks...")
     latency_data = benchmark_all(n=1000)
+
+    print("\nBenchmark Results Summary:")
+    for name, times in latency_data.items():
+        if times:
+            if name == "Matching Throughput":
+                print(f"{name}: {times[0]:.2f} trades/sec")
+            else:
+                avg = sum(times) / len(times)
+                min_t = min(times)
+                max_t = max(times)
+                print(f"{name}: Avg={avg:.3f}ms, Min={min_t:.3f}ms, Max={max_t:.3f}ms")
+        else:
+            print(f"{name}: No data")
+
     plot_all_distributions(latency_data)

@@ -120,10 +120,12 @@ class OrderBook:
                 trade = Trade(
                     best_buy.price, trade_quantity, best_buy.id, sell_order.id
                 )
-                # print(trade)
 
                 best_buy.remaining -= trade_quantity
                 sell_order.remaining -= trade_quantity
+
+                self.trades[trade.id] = trade
+                # print(trade)
 
                 if best_buy.remaining == 0:
                     heapq.heappop(self.buys)  # Remove fully filled buy order
